@@ -28,6 +28,7 @@ fieldset label{display:inline-flex;gap:6px;margin:4px 14px 4px 0;font-weight:400
 .dad{background:var(--sun);color:#0f3440}.dad b{color:#0f3440}
 .row{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}.row span{flex:1}
 .warn{background:var(--sun);color:#0f3440;border-radius:8px;padding:10px;margin:8px 0}
+.scroll{overflow-x:auto}.month{display:grid;grid-template-columns:repeat(7,minmax(92px,1fr));gap:4px;text-align:left}.day{background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:70px;padding:4px;font-size:.75rem;overflow-wrap:anywhere}.day div{border-top:1px dashed var(--line);padding:2px 0}
 </style>
 </head>
 <body>
@@ -53,6 +54,7 @@ fieldset label{display:inline-flex;gap:6px;margin:4px 14px 4px 0;font-weight:400
 </form>
 
 <h2>Quiénes van</h2><div id="list"></div>
+<h2>Calendario</h2><div id="cal"></div>
 <h2>Piezas por fecha</h2><div id="plan"></div>
 </main>
 <script>
@@ -117,6 +119,26 @@ function assign(guests,prev,SLOTS){
   }
   return best;
 }
+function renderCal(){
+  const days={};
+  for(const p of people)for(const name of [p.name,...(p.guests||[])]){
+    if(!p.to){(days[p.from]=days[p.from]||[]).push(name+" (llega, sin fecha de vuelta)");continue}
+    for(let d=p.from;d<=p.to;d=next(d))(days[d]=days[d]||[]).push(name+(d===p.from?" (llega)":d===p.to?" (se va)":""));
+  }
+  const out=$("cal");out.replaceChildren();
+  const months=[...new Set(Object.keys(days).map(d=>d.slice(0,7)))].sort();
+  if(!months.length)out.append(el("p",null,"Aún no hay fechas anotadas."));
+  for(const m of months){
+    const [y,n]=m.split("-").map(Number),grid=el("div","month");
+    out.append(el("h3",null,new Date(Date.UTC(y,n-1,1)).toLocaleDateString("es-CL",{month:"long",year:"numeric",timeZone:"UTC"})));
+    for(const w of ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"])grid.append(el("b",null,w));
+    for(let i=(new Date(Date.UTC(y,n-1,1)).getUTCDay()+6)%7;i>0;i--)grid.append(el("div"));
+    for(let i=1,total=new Date(Date.UTC(y,n,0)).getUTCDate();i<=total;i++){
+      const c=el("div","day");c.append(el("b",null,i),...(days[m+"-"+String(i).padStart(2,"0")]||[]).map(t=>el("div",null,t)));grid.append(c);
+    }
+    const scroll=el("div","scroll");scroll.append(grid);out.append(scroll);
+  }
+}
 function renderPlan(){
   const nights={};
   // Sin fecha de salida: se considera hasta la última fecha conocida
@@ -168,6 +190,7 @@ function render(){
       try{if(db)await db.doc("guests/"+p.id).delete();else{people=people.filter(x=>x!==p);render()}}catch(e){fail()}};
     return r}));
   if(!people.length)$("list").append(el("p",null,"Nadie todavía. Sé la primera persona en apuntarte."));
+  renderCal();
   renderPlan();
 }
 function fail(){alertMsg("No se pudo conectar con Google Sheets. Revisa tu conexión e intenta de nuevo.")}
