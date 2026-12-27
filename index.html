@@ -56,6 +56,7 @@ fieldset label{display:inline-flex;gap:6px;margin:4px 14px 4px 0;font-weight:400
 <h2>Piezas por fecha</h2><div id="plan"></div>
 </main>
 <script>
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzuYwwRisapeos3gBg6kX8mmaVV8r_5EKqUE3knjUqGgUTPnxwXCIKljSmtI-hSD_rP/exec";
 const $=id=>document.getElementById(id);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ROOMS=[["Pieza arriba",2],["Abajo 1",3],["Abajo 2",3],["Abajo 3",3]];
@@ -155,7 +156,6 @@ function renderFriends(sel){
   if(!box.children.length)box.append(el("p",null,"Todavía no hay nadie más anotado."));
 }
 function render(){
-  if(!window.claude)try{localStorage.setItem("maitencillo",JSON.stringify(people))}catch(e){}
   people.sort((a,b)=>a.created-b.created);
   renderFriends();
   renderPololo($("pololo").value);
@@ -170,7 +170,7 @@ function render(){
   if(!people.length)$("list").append(el("p",null,"Nadie todavía. Sé la primera persona en apuntarte."));
   renderPlan();
 }
-function fail(){$("status").hidden=false;$("status").textContent="No se pudo guardar o leer. Pide a quien te envió el link que te invite por correo como Editor."}
+function fail(){alertMsg("No se pudo conectar con Google Sheets. Revisa tu conexión e intenta de nuevo.")}
 function renderPololo(v){$("pololo").replaceChildren(new Option("Nadie",""),...people.filter(p=>p.id!==editing).map(p=>new Option(p.name,p.id)));$("pololo").value=v||"";if($("pololo").selectedIndex<0)$("pololo").value=""}
 function toggleTo(){const n=$("nose").checked;$("to").disabled=n;$("to").required=!n;if(n)$("to").value=""}
 $("nose").onchange=toggleTo;
@@ -191,11 +191,35 @@ $("f").onsubmit=async e=>{
   }catch(err){fail()}
 };
 function alertMsg(t){$("status").hidden=false;$("status").textContent=t}
-if(!window.claude)try{people=JSON.parse(localStorage.getItem("maitencillo"))||[]}catch(e){}
 render();
-(async()=>{
-  db=window.claude?await window.claude.use("db"):null;
-  if(!db){alertMsg("Modo local: los datos se guardan solo en este navegador y no se comparten con otras personas.");return}
+// ---- Conexión con Google Sheets ----
+function fromRow(r,i){let x={};try{x=JSON.parse(r.amigos||"{}")}catch(e){}
+  return{id:r.id,name:String(r.nombre),gender:r.genero,age:+r.edad,from:r.llegada,to:r.sin_fecha_vuelta?"":r.salida,friends:x.a||[],fam:x.f||"",pololo:x.p||"",guests:x.i||[],created:i}}
+function toRow(id,p){return{id,nombre:p.name,genero:p.gender,edad:p.age,llegada:p.from,salida:p.to,sin_fecha_vuelta:!p.to,
+  amigos:JSON.stringify({a:p.friends,f:p.fam,p:p.pololo,i:p.guests}),es_invitado:!KNOWN[id]}}
+function sheets(){
+  let onData,onError,version=0,writing=0,shown="",broken=true;
+  async function call(body){
+    const res=await fetch(SCRIPT_URL,body?{method:"POST",body:JSON.stringify(body)}:{cache:"no-store"});
+    const j=await res.json();if(!j.ok)throw new Error(j.error);return j.registros;
+  }
+  function apply(rows){const s=JSON.stringify(rows);if(s===shown&&!broken)return;shown=s;broken=false;onData({docs:rows.map((r,i)=>({id:r.id,data:()=>fromRow(r,i)}))})}
+  async function poll(){
+    const v=version;
+    try{const rows=await call();if(v===version&&!writing)apply(rows)}catch(e){broken=true;onError()}
+  }
+  async function write(body){
+    version++;writing++;
+    try{const rows=await call(body);version++;apply(rows)}finally{writing--}
+  }
+  return{
+    doc:path=>{const id=path.split("/")[1];return{set:p=>write({accion:"agregar",registro:toRow(id,p)}),delete:()=>write({accion:"eliminar",id})}},
+    collection:()=>({onSnapshot:(a,b)=>{onData=a;onError=b;const loop=async()=>{if(!document.hidden)await poll();setTimeout(loop,10000)};loop()}})
+  };
+}
+(()=>{
+  if(!SCRIPT_URL.startsWith("https://")){alertMsg("Falta pegar la URL de Google Apps Script en SCRIPT_URL. Por ahora nada se guarda.");return}
+  db=sheets();
   db.collection("guests").onSnapshot(s=>{people=s.docs.map(d=>({id:d.id,...d.data()}));$("status").hidden=true;render()},fail);
 })();
 </script>
