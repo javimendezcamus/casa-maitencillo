@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>La casa de Maitencillo</title>
+<meta name="claude:search" content="Organizador de vacaciones para una casa de playa en Maitencillo. Cada persona anota sus fechas y las piezas se reparten solas según amistades, familia, género y edad.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9f3f4;--card:#fff;--ink:#0f3440;--soft:#53707a;--sea:#0b6e7f;--sun:#ffcf4a;--line:#bcd6da;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c252d;--card:#14353f;--ink:#e6f3f4;--soft:#9dbcc3;--sea:#5cc3d1;--line:#2c5661;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0c252d;--card:#14353f;--ink:#e6f3f4;--soft:#9dbcc3;--sea:#5cc3d1;--line:#2c5661;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 60px}
+h1,h2,h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.15;margin:0 0 8px}h1{font-size:2.3rem}h2{margin-top:32px}
+p{margin:4px 0;color:var(--soft)}
+form{background:var(--card);border-radius:14px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:grid;gap:4px;font-weight:600}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+button{cursor:pointer;font-weight:600}.main{background:var(--sun);color:#0f3440;border:0}
+fieldset,.wide{grid-column:1/-1}fieldset{border:1px solid var(--line);border-radius:8px}
+fieldset label{display:inline-flex;gap:6px;margin:4px 14px 4px 0;font-weight:400}
+.roof{height:46px;background:var(--sea);clip-path:polygon(50% 0,100% 100%,0 100%);margin-top:12px}
+.house{border:3px solid var(--sea);padding:8px;display:grid;gap:8px}
+.floor{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.room{background:var(--card);border-radius:8px;padding:10px}.room b{display:block;color:var(--sea)}
+.bed{border-top:1px dashed var(--line);padding:5px 0}.free{color:var(--soft)}
+.dad{background:var(--sun);color:#0f3440}.dad b{color:#0f3440}
+.row{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}.row span{flex:1}
+.warn{background:var(--sun);color:#0f3440;border-radius:8px;padding:10px;margin:8px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>La casa de Maitencillo</h1>
+<p>Anota cuándo vas y las piezas se ordenan solas.</p>
+<div id="status" class="warn">Conectando…</div>
+
+<h2 id="ftitle">Me apunto</h2>
+<form id="f">
+<label>¿Quién eres?<select id="who" required></select></label>
+<label class="guest">Tu nombre<input id="name" maxlength="40"></label>
+<label>Género<select id="gender" required><option value="">Elige</option><option value="m">Mujer</option><option value="h">Hombre</option><option value="o">Otro / prefiero no decir</option></select></label>
+<label>Edad<input id="age" type="number" min="0" max="110" required></label>
+<label>Llego<input id="from" type="date" required></label>
+<label>Me voy<input id="to" type="date" required></label>
+<label>¿Sin fecha de vuelta?<span><input id="nose" type="checkbox"> Todavía no sé cuándo me voy</span></label>
+<label class="guest">Pololo/a de (si va)<select id="pololo"></select></label>
+<label class="guest">Mi núcleo familiar<input id="fam" list="fams" placeholder="Ej: Hijos del papá, Tía Ana" maxlength="40"><datalist id="fams"></datalist></label>
+<p class="wide guest">Papás, hijos y hermanos escriben el mismo núcleo. Si no eres de la familia, déjalo vacío.</p>
+<fieldset><legend>Mis amigos que van</legend><p>Si no están en la lista, agrégalos aquí (van en tus mismas fechas):</p><input id="gname" maxlength="40" placeholder="Nombre" aria-label="Nombre del amigo"> <button type="button" id="gadd">Agregar</button><div id="extras"></div><p>Ya anotados (basta con que lo marque uno):</p><div id="friends"></div></fieldset>
+<button class="main">Guardar</button><button type="button" id="cancel" hidden>Cancelar edición</button>
+</form>
+
+<h2>Quiénes van</h2><div id="list"></div>
+<h2>Piezas por fecha</h2><div id="plan"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const ROOMS=[["Pieza arriba",2],["Abajo 1",3],["Abajo 2",3],["Abajo 3",3]];
+const SLOTS=ROOMS.flatMap(([,n],r)=>Array(n).fill(r));
+let people=[],db=null,editing=null,extras=[];
+function drawExtras(){$("extras").replaceChildren(...extras.map((n,i)=>{const b=el("button",null,n+" ✕");b.type="button";b.onclick=()=>{extras.splice(i,1);drawExtras()};return b}))}
+function addExtra(){const n=$("gname").value.trim();if(n)extras.push(n);$("gname").value="";drawExtras()}
+$("gadd").onclick=addExtra;
+$("gname").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addExtra()}};
+const label=p=>p.name+(p.id==="javiera"?" + Fito (perro)":"")+(p.to?"":" (salida por confirmar)");
+const M="Méndez",S="Sancha";
+const KNOWN={
+  "papa":{n:"Panchi (papá)",fam:M,pololo:"mapaz"},"mapaz":{n:"María Paz Marin",fam:"",pololo:"papa"},
+  "isidora":{n:"Isidora Méndez",fam:M},"javiera":{n:"Javiera Méndez",fam:M},"josefa":{n:"Josefa Méndez",fam:M},"pancho":{n:"Panchito Méndez",fam:M},
+  "lorena":{n:"Lorena Méndez",fam:S},"mario":{n:"Mario Sancha",fam:S},"nicolas":{n:"Nicolás Sancha",fam:S,pololo:"sofia"},
+  "catalina":{n:"Catalina Sancha",fam:S,pololo:"vicente"},"benjamin":{n:"Benjamín Sancha",fam:S},
+  "vicente":{n:"Vicente Edwards",fam:"",pololo:"catalina",friends:["nicolas"]},"sofia":{n:"Sofía Cerda",fam:"",pololo:"nicolas"},
+  "tati":{n:"Tati (abuela)",fam:"Tati"}
+};
+for(const [id,k] of Object.entries(KNOWN))$("who").add(new Option(k.n,id));
+$("who").add(new Option("No estoy en la lista","otro"));
+$("who").prepend(new Option("Elige tu nombre",""));$("who").value="";
+function toggleWho(){const g=$("who").value==="otro";document.querySelectorAll(".guest").forEach(e=>e.hidden=!g);$("name").required=g}
+function startEdit(p){editing=p.id;$("who").value=KNOWN[p.id]?p.id:"otro";toggleWho();for(const k of ["name","gender","age","from","to","fam"])$(k).value=p[k];$("nose").checked=!p.to;toggleTo();renderPololo(p.pololo);renderFriends(p.friends||[]);extras=[...(p.guests||[])];drawExtras();$("ftitle").textContent="Editando a "+p.name;$("cancel").hidden=false}
+$("who").onchange=()=>{const v=$("who").value,p=people.find(x=>x.id===v);if(p){startEdit(p);return}if(editing){reset();$("who").value=v}toggleWho()};
+toggleWho();
+const norm=s=>(s||"").trim().toLowerCase();
+const day=s=>new Date(s+"T12:00:00Z").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+const next=s=>new Date(Date.parse(s+"T12:00:00Z")+864e5).toISOString().slice(0,10);
+
+// Pesos por prioridad: amigos > familia cercana > familia > género > edad
+function score(a,b,prev){
+  let s=0;const fa=norm(a.fam),fb=norm(b.fam);
+  if([a.id,b.id].sort().join()==="lorena,tati")s+=10000; // mamá e hija
+  if((a.friends||[]).includes(b.id)||(b.friends||[]).includes(a.id))s+=100000;
+  if(fa&&fa===fb)s+=10000;else if(fa&&fb)s+=1000;
+  if(a.gender===b.gender&&a.gender!=="o")s+=100;
+  s+=Math.max(0,20-Math.abs(a.age-b.age))/2;
+  if(a.pololo===b.id||b.pololo===a.id)s+=0.4; // pololos: última prioridad
+  if(prev[a.id]!=null&&prev[a.id]===prev[b.id])s+=40; // evita cambios de pieza
+  return s;
+}
+function assign(guests,prev,SLOTS){
+  let seed=7;const rnd=n=>(seed=(seed*48271)%2147483647)%n;
+  const total=sl=>{let s=0;for(let i=0;i<sl.length;i++){const a=sl[i];if(!a)continue;
+    if(a.id==="tati"&&SLOTS[i]===0)s-=1e9; // Tati siempre abajo
+    if(prev[a.id]===SLOTS[i])s+=20;
+    for(let j=i+1;j<sl.length;j++)if(sl[j]&&SLOTS[i]===SLOTS[j])s+=score(a,sl[j],prev)}return s};
+  let best,bs=-1;
+  for(let k=0;k<40;k++){
+    const sl=SLOTS.map((_,i)=>guests[i]||null);
+    for(let i=sl.length-1;i>0;i--){const j=rnd(i+1);[sl[i],sl[j]]=[sl[j],sl[i]]}
+    let cur=total(sl),up=true;
+    while(up){up=false;for(let i=0;i<sl.length;i++)for(let j=i+1;j<sl.length;j++){
+      [sl[i],sl[j]]=[sl[j],sl[i]];const v=total(sl);
+      if(v>cur){cur=v;up=true}else[sl[i],sl[j]]=[sl[j],sl[i]]}}
+    if(cur>bs){bs=cur;best=sl}
+  }
+  return best;
+}
+function renderPlan(){
+  const nights={};
+  // Sin fecha de salida: se considera hasta la última fecha conocida
+  const last=people.reduce((m,p)=>{const x=p.to||next(p.from);return x>m?x:m},"");
+  const everyone=people.flatMap(p=>[p,...(p.guests||[]).map((n,i)=>({id:p.id+"-g"+i,host:p.id,name:n,gender:p.gender,age:p.age,from:p.from,to:p.to,fam:"",friends:[p.id,...p.guests.map((_,j)=>p.id+"-g"+j)]}))]);
+  for(const p of everyone)for(let d=p.from;d<(p.to||last);d=next(d))(nights[d]=nights[d]||[]).push(p);
+  const blocks=[];
+  for(const d of Object.keys(nights).sort()){
+    const key=nights[d].map(p=>p.id).join(),last=blocks[blocks.length-1];
+    if(last&&last.key===key&&last.end===d)last.end=next(d);else blocks.push({key,start:d,end:next(d),g:nights[d]});
+  }
+  const out=$("plan");out.replaceChildren();
+  if(!blocks.length)out.append(el("p",null,"Aún no hay fechas. Anótate arriba y aparecerá el primer orden de piezas."));
+  let prev={},prevEnd="";
+  for(const b of blocks){
+    const isDad=p=>p.id==="papa"||p.id==="mapaz",all=b.g.filter(p=>!isDad(p)).sort((x,y)=>(y.id==="tati")-(x.id==="tati"));
+    // Quien trae 5 o más amigos se queda con ellos en una sola pieza de abajo
+    const taken={},spare=all.some(p=>p.id==="tati")?[3,2]:[3,2,1];let rest=all;
+    for(const h of b.g.filter(p=>(p.guests||[]).length>=5)){const r=spare.shift();if(!r)break;taken[r]=rest.filter(x=>x.id===h.id&&!isDad(x)||x.host===h.id);rest=rest.filter(x=>!taken[r].includes(x))}
+    const free=SLOTS.filter(r=>!taken[r]);
+    const sl=assign(rest.slice(0,free.length),b.start===prevEnd?prev:{},free);
+    prev={};sl.forEach((p,i)=>{if(p)prev[p.id]=free[i]});prevEnd=b.end;
+    out.append(el("h3",null,`Del ${day(b.start)} al ${day(b.end)} (${b.g.length} en total)`));
+    if(rest.length>free.length)out.append(el("div","warn","Sin cama: "+rest.slice(free.length).map(p=>p.name).join(", ")));
+    const house=el("div","house"),up=el("div","floor"),down=el("div","floor");
+    const dad=el("div","room dad");dad.append(el("b",null,"Pieza de Panchi"),el("div",null,b.g.filter(isDad).map(p=>p.name).join(" y ")||"Reservada (Panchi no está anotado estas fechas)"));up.append(dad);
+    ROOMS.forEach(([name,n],r)=>{const c=el("div","room");c.append(el("b",null,name));
+      if(taken[r])c.append(...taken[r].map(p=>el("div","bed",label(p))),el("div","bed free","Se arreglan entre ellos"));
+      sl.forEach((p,i)=>{if(free[i]===r)c.append(el("div",p?"bed":"bed free",p?label(p):"Cama libre"))});(r?down:up).append(c)});
+    house.append(up,down);out.append(el("div","roof"),house);
+  }
+}
+function renderFriends(sel){
+  const picked=sel||[...document.querySelectorAll("#friends input:checked")].map(i=>i.value);
+  const box=$("friends");box.replaceChildren();
+  for(const p of people){if(p.id===editing)continue;const l=el("label"),c=el("input");c.type="checkbox";c.value=p.id;c.checked=picked.includes(p.id);l.append(c,p.name);box.append(l)}
+  if(!box.children.length)box.append(el("p",null,"Todavía no hay nadie más anotado."));
+}
+function render(){
+  if(!window.claude)try{localStorage.setItem("maitencillo",JSON.stringify(people))}catch(e){}
+  people.sort((a,b)=>a.created-b.created);
+  renderFriends();
+  renderPololo($("pololo").value);
+  $("fams").replaceChildren(...[...new Set(people.map(p=>p.fam).filter(Boolean))].map(f=>{const o=el("option");o.value=f;return o}));
+  $("list").replaceChildren(...people.map(p=>{
+    const r=el("div","row"),edit=el("button",null,"Editar"),del=el("button",null,"Borrar");
+    r.append(el("span",null,`${p.name}, ${p.age}. ${day(p.from)} a ${p.to?day(p.to):"(por confirmar)"}${p.guests?.length?". Trae a "+p.guests.join(", "):""}`),edit,del);
+    edit.onclick=()=>{startEdit(p);$("ftitle").scrollIntoView()};
+    del.onclick=async()=>{if(del.textContent==="Borrar"){del.textContent="¿Seguro?";return}
+      try{if(db)await db.doc("guests/"+p.id).delete();else{people=people.filter(x=>x!==p);render()}}catch(e){fail()}};
+    return r}));
+  if(!people.length)$("list").append(el("p",null,"Nadie todavía. Sé la primera persona en apuntarte."));
+  renderPlan();
+}
+function fail(){$("status").hidden=false;$("status").textContent="No se pudo guardar o leer. Pide a quien te envió el link que te invite por correo como Editor."}
+function renderPololo(v){$("pololo").replaceChildren(new Option("Nadie",""),...people.filter(p=>p.id!==editing).map(p=>new Option(p.name,p.id)));$("pololo").value=v||"";if($("pololo").selectedIndex<0)$("pololo").value=""}
+function toggleTo(){const n=$("nose").checked;$("to").disabled=n;$("to").required=!n;if(n)$("to").value=""}
+$("nose").onchange=toggleTo;
+function reset(){editing=null;$("f").reset();extras=[];drawExtras();toggleWho();toggleTo();renderPololo("");renderFriends([]);$("ftitle").textContent="Me apunto";$("cancel").hidden=true}
+$("cancel").onclick=reset;
+$("f").onsubmit=async e=>{
+  e.preventDefault();
+  if(!$("nose").checked&&$("to").value<=$("from").value){alertMsg("La fecha de salida debe ser después de la llegada.");return}
+  if(!$("nose").checked&&(Date.parse($("to").value)-Date.parse($("from").value))/864e5>90){alertMsg("Revisa las fechas: son más de 90 noches.");return}
+  const id=editing||(KNOWN[$("who").value]?$("who").value:"p"+Date.now()+Math.floor(Math.random()*1e4));
+  addExtra();
+  const p={name:$("name").value.trim(),guests:[...extras],gender:$("gender").value,age:+$("age").value,from:$("from").value,to:$("to").value,pololo:$("pololo").value,fam:$("fam").value.trim(),
+    friends:[...document.querySelectorAll("#friends input:checked")].map(i=>i.value),created:people.find(x=>x.id===id)?.created||Date.now()};
+  const k=KNOWN[id];if(k){p.name=k.n;p.fam=k.fam;p.pololo=k.pololo||"";p.friends=[...new Set([...p.friends,...(k.friends||[])])]}
+  try{
+    if(db)await db.doc("guests/"+id).set(p);else people=[...people.filter(x=>x.id!==id),{id,...p}];
+    $("status").hidden=!!db;reset();render();
+  }catch(err){fail()}
+};
+function alertMsg(t){$("status").hidden=false;$("status").textContent=t}
+if(!window.claude)try{people=JSON.parse(localStorage.getItem("maitencillo"))||[]}catch(e){}
+render();
+(async()=>{
+  db=window.claude?await window.claude.use("db"):null;
+  if(!db){alertMsg("Modo local: los datos se guardan solo en este navegador y no se comparten con otras personas.");return}
+  db.collection("guests").onSnapshot(s=>{people=s.docs.map(d=>({id:d.id,...d.data()}));$("status").hidden=true;render()},fail);
+})();
+</script>
+</body>
+</html>
